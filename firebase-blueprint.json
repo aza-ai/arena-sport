@@ -1,0 +1,556 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile with RBAC role and contact details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "numericId": {
+          "type": "integer"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "role": {
+          "type": "string",
+          "enum": ["client", "trainer", "reception", "manager", "admin", "super_admin"]
+        },
+        "avatarInitials": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "trainerId": {
+          "type": "integer"
+        },
+        "inviteCodeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "preferredSportSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "email", "phone", "role", "avatarInitials", "isActive", "createdAt", "updatedAt"]
+    },
+    "TrainerProfile": {
+      "title": "TrainerProfile",
+      "description": "Dynamic trainer directory profile linked to a staff account.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "slug": { "type": "string", "maxLength": 100 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "specialization": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "sportSlugs": { "type": "array" },
+        "experienceYears": { "type": "integer" },
+        "rating": { "type": "number" },
+        "reviewsCount": { "type": "integer" },
+        "certifications": { "type": "array" },
+        "bio": { "type": "string", "maxLength": 1200 },
+        "achievements": { "type": "array" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "initials": { "type": "string", "maxLength": 6 },
+        "hourlyPersonalRateKgs": { "type": "number" },
+        "workingDays": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "fullName", "specialization", "sportSlugs", "experienceYears", "rating", "reviewsCount", "certifications", "bio", "achievements", "initials", "hourlyPersonalRateKgs", "workingDays", "isActive", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "SHA-256 hashed invite access code for trainer or admin onboarding.",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+        "codePreview": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["trainer", "admin"] },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeHash", "codePreview", "role", "maxUses", "usedCount", "isActive", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RoleRequest": {
+      "title": "RoleRequest",
+      "description": "Pending or processed staff role request submitted during registration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "requestedRole": { "type": "string", "enum": ["trainer", "admin"] },
+        "trainerLinkMode": { "type": "string", "enum": ["existing", "new"] },
+        "existingTrainerId": { "type": "integer" },
+        "newTrainerSpec": { "type": "string", "maxLength": 160 },
+        "newTrainerSports": { "type": "array" },
+        "newTrainerExperience": { "type": "integer" },
+        "newTrainerRate": { "type": "number" },
+        "newTrainerDays": { "type": "array" },
+        "newTrainerBio": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "requestedRole", "status", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted marker granting admin privileges to a user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Operational settings for ARENA SPORT complex.",
+      "type": "object",
+      "properties": {
+        "complexName": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "openTime": { "type": "string", "maxLength": 10 },
+        "closeTime": { "type": "string", "maxLength": 10 },
+        "bookingCancelHours": { "type": "integer" },
+        "trainingCancelHours": { "type": "integer" },
+        "maxAdvanceBookingDays": { "type": "integer" },
+        "demoPaymentsEnabled": { "type": "boolean" },
+        "aiAssistantEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complexName", "address", "phone", "email", "openTime", "closeTime", "bookingCancelHours", "trainingCancelHours", "maxAdvanceBookingDays", "demoPaymentsEnabled", "aiAssistantEnabled", "updatedAt"]
+    },
+    "SeedMarker": {
+      "title": "SeedMarker",
+      "description": "Idempotent marker document preventing duplicate catalog seeding.",
+      "type": "object",
+      "properties": {
+        "seededBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seededBy", "createdAt"]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "Sports facility available for booking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "slug": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 160 },
+        "sportSlugs": { "type": "array" },
+        "zoneLabel": { "type": "string", "maxLength": 100 },
+        "capacity": { "type": "integer" },
+        "areaSqm": { "type": "integer" },
+        "surfaceType": { "type": "string", "maxLength": 160 },
+        "hourlyRateKgs": { "type": "number" },
+        "openHour": { "type": "integer" },
+        "closeHour": { "type": "integer" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "visualTheme": { "type": "string", "enum": ["arena", "football", "pool", "fitness", "combat", "court", "gymnastics"] },
+        "amenities": { "type": "array" },
+        "description": { "type": "string", "maxLength": 1500 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "sportSlugs", "zoneLabel", "capacity", "areaSqm", "surfaceType", "hourlyRateKgs", "openHour", "closeHour", "visualTheme", "amenities", "description", "isActive", "createdAt", "updatedAt"]
+    },
+    "TrainingSession": {
+      "title": "TrainingSession",
+      "description": "Group training session in the complex schedule.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 160 },
+        "sportSlug": { "type": "string", "maxLength": 64 },
+        "trainerId": { "type": "integer" },
+        "facilityId": { "type": "integer" },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "maxLength": 8, "pattern": "^\\d{2}:\\d{2}$" },
+        "endTime": { "type": "string", "maxLength": 8, "pattern": "^\\d{2}:\\d{2}$" },
+        "capacity": { "type": "integer" },
+        "enrolledCount": { "type": "integer" },
+        "skillLevel": { "type": "string", "enum": ["beginner", "intermediate", "advanced", "pro"] },
+        "priceKgs": { "type": "number" },
+        "cancelHoursBefore": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["scheduled", "cancelled", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "sportSlug", "trainerId", "facilityId", "date", "startTime", "endTime", "capacity", "enrolledCount", "skillLevel", "priceKgs", "cancelHoursBefore", "description", "status", "createdAt", "updatedAt"]
+    },
+    "TrainingEnrollment": {
+      "title": "TrainingEnrollment",
+      "description": "Client enrollment in a group training session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "integer" },
+        "sessionTitle": { "type": "string", "maxLength": 160 },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["enrolled", "cancelled", "attended", "missed"] },
+        "paymentMode": { "type": "string", "enum": ["membership", "qr_code", "stripe_card", "cash_reception"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded", "failed"] },
+        "stripeSessionId": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sessionId", "sessionTitle", "userUid", "userName", "status", "paymentMode", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Facility booking record with pricing and payment status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 32 },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userPhone": { "type": "string", "maxLength": 40 },
+        "facilityId": { "type": "integer" },
+        "facilityName": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "maxLength": 8, "pattern": "^\\d{2}:\\d{2}$" },
+        "durationMinutes": { "type": "integer" },
+        "endTime": { "type": "string", "maxLength": 8, "pattern": "^\\d{2}:\\d{2}$" },
+        "participantsCount": { "type": "integer" },
+        "basePriceKgs": { "type": "number" },
+        "discountKgs": { "type": "number" },
+        "totalPriceKgs": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled", "completed", "expired"] },
+        "paymentMethod": { "type": "string", "enum": ["qr_code", "stripe_card", "cash_reception", "membership_quota"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded", "failed"] },
+        "stripeSessionId": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "userUid", "userName", "userPhone", "facilityId", "facilityName", "date", "startTime", "durationMinutes", "endTime", "participantsCount", "basePriceKgs", "discountKgs", "totalPriceKgs", "status", "paymentMethod", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "BookingSlot": {
+      "title": "BookingSlot",
+      "description": "Public non-PII hourly slot lock preventing overlapping facility bookings.",
+      "type": "object",
+      "properties": {
+        "slotKey": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facilityId": { "type": "integer" },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "hour": { "type": "integer" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "released"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotKey", "facilityId", "date", "hour", "bookingId", "userUid", "status", "createdAt", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Client membership subscription and session quota.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planCode": { "type": "string", "enum": ["single", "basic", "standard", "premium", "vip"] },
+        "planName": { "type": "string", "maxLength": 80 },
+        "startDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "remainingSessions": { "type": "integer" },
+        "isUnlimitedSessions": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "active", "frozen", "expired", "cancelled"] },
+        "stripeSessionId": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "planCode", "planName", "startDate", "endDate", "remainingSessions", "isUnlimitedSessions", "status", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment transaction record linked to QR ELQR, Stripe Checkout, or reception payment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reference": { "type": "string", "maxLength": 64 },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["booking", "membership", "training"] },
+        "relatedRecordId": { "type": "string", "maxLength": 128 },
+        "itemTitle": { "type": "string", "maxLength": 200 },
+        "amountKgs": { "type": "number" },
+        "method": { "type": "string", "enum": ["qr_code", "stripe_card", "cash_reception", "membership_quota"] },
+        "status": { "type": "string", "enum": ["pending", "paid", "refunded", "failed"] },
+        "provider": { "type": "string", "enum": ["qr_code", "stripe", "reception"] },
+        "stripeSessionId": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reference", "userUid", "userName", "kind", "relatedRecordId", "itemTitle", "amountKgs", "method", "status", "provider", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Check-in and visit attendance record marked by staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "sourceType": { "type": "string", "enum": ["training", "booking", "membership_visit"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "checkInTime": { "type": "string", "maxLength": 8 },
+        "status": { "type": "string", "enum": ["present", "absent", "late"] },
+        "markedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "userName", "sourceType", "sourceId", "title", "date", "checkInTime", "status", "markedBy", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Client review for complex, facility, or trainer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "enum": ["complex", "trainer", "facility"] },
+        "targetName": { "type": "string", "maxLength": 160 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 8, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["published", "pending", "hidden"] },
+        "createdDate": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "authorName", "targetType", "targetName", "rating", "comment", "status", "createdDate", "createdAt", "updatedAt"]
+    },
+    "NewsItem": {
+      "title": "NewsItem",
+      "description": "Complex news and tournament announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "slug": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["tournament", "event", "update", "promo"] },
+        "summary": { "type": "string", "maxLength": 400 },
+        "content": { "type": "string", "maxLength": 3000 },
+        "publishedAt": { "type": "string", "maxLength": 16 },
+        "eventDate": { "type": "string", "maxLength": 16 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "title", "category", "summary", "content", "publishedAt", "isPublished", "createdAt", "updatedAt"]
+    },
+    "Promotion": {
+      "title": "Promotion",
+      "description": "Discount promo codes for bookings and memberships.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "code": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "discountPercent": { "type": "integer" },
+        "validUntil": { "type": "string", "maxLength": 16 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "title", "description", "discountPercent", "validUntil", "isActive", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User notification item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["booking", "training", "membership", "system"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "title", "message", "type", "isRead", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Inbound contact inquiry for reception/administration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["new", "in_progress", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "email", "topic", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Security and operational audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["client", "trainer", "reception", "manager", "admin", "super_admin"] },
+        "action": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "actorRole", "action", "entityType", "entityId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and RBAC role assignments."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Trusted admin lookup documents."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Complex operational settings."
+    },
+    "/meta/{markerId}": {
+      "schema": { "$ref": "#/entities/SeedMarker" },
+      "description": "Idempotent initialization markers."
+    },
+    "/facilities/{facilityId}": {
+      "schema": { "$ref": "#/entities/Facility" },
+      "description": "Dynamic/managed sports facilities."
+    },
+    "/training_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TrainingSession" },
+      "description": "Group training sessions."
+    },
+    "/training_enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/TrainingEnrollment" },
+      "description": "Client enrollments in training sessions."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Facility bookings (owner and staff access only)."
+    },
+    "/booking_slots/{slotId}": {
+      "schema": { "$ref": "#/entities/BookingSlot" },
+      "description": "Non-PII hourly slot lock documents preventing double bookings."
+    },
+    "/user_memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Active and historical user membership subscriptions."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Payment ledger (hidden from trainers)."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Check-in and visit attendance records."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Client reviews with moderation status."
+    },
+    "/news/{newsId}": {
+      "schema": { "$ref": "#/entities/NewsItem" },
+      "description": "Published news and events."
+    },
+    "/promotions/{promoId}": {
+      "schema": { "$ref": "#/entities/Promotion" },
+      "description": "Active promotional discount codes."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Per-user notifications."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Inbound contact inquiries."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit logs."
+    },
+    "/trainers/{trainerId}": {
+      "schema": { "$ref": "#/entities/TrainerProfile" },
+      "description": "Public trainer directory profiles linked to trainer staff accounts."
+    },
+    "/staff_invites/{codeHash}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "SHA-256 hashed staff access invite codes."
+    },
+    "/role_requests/{userId}": {
+      "schema": { "$ref": "#/entities/RoleRequest" },
+      "description": "Role elevation requests submitted during Email registration."
+    }
+  }
+}

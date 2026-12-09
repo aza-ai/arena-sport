@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --arena-bg: #0A0B0D;
+    --arena-surface: #13151A;
+    --arena-surface-elevated: #1A1D24;
+    --arena-border: rgba(255, 255, 255, 0.09);
+    --arena-accent: #B7F34A;
+    --arena-accent-hover: #C8F76E;
+    --arena-text: #F7F8FA;
+    --arena-text-muted: #9CA3AF;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+    background-color: var(--arena-bg);
+    color: var(--arena-text);
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Oswald', 'Manrope', sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0A0B0D;
+}
+::-webkit-scrollbar-thumb {
+  background: #252932;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #363C49;
+}

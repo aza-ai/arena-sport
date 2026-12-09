@@ -1,0 +1,1087 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- GLOBAL HELPERS ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'azimnurlanbekov64@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isUserActive() {
+      return !hasUserDoc() || userDoc().isActive == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && isUserActive() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (hasUserDoc() && (userDoc().role == 'admin' || userDoc().role == 'super_admin'))
+        )
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && isUserActive() && hasUserDoc() && userDoc().role == 'super_admin'
+      );
+    }
+
+    function isManagerOrAdmin() {
+      return isAdmin() || (
+        isVerified() && isUserActive() && hasUserDoc() && userDoc().role == 'manager'
+      );
+    }
+
+    function isReceptionOrAdmin() {
+      return isManagerOrAdmin() || (
+        isVerified() && isUserActive() && hasUserDoc() && userDoc().role == 'reception'
+      );
+    }
+
+    function isFinanceStaff() {
+      return isManagerOrAdmin() || (
+        isVerified() && isUserActive() && hasUserDoc() && userDoc().role == 'reception'
+      );
+    }
+
+    function isTrainerOrManager() {
+      return isManagerOrAdmin() || (
+        isVerified() && isUserActive() && hasUserDoc() && userDoc().role == 'trainer'
+      );
+    }
+
+    function isStaff() {
+      return isReceptionOrAdmin() || isTrainerOrManager();
+    }
+
+    // ---------- VALIDATION BLUEPRINTS ----------
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+        'uid', 'fullName', 'email', 'phone', 'role', 'avatarInitials', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'numericId', 'fullName', 'email', 'phone', 'role', 'avatarInitials',
+        'isActive', 'trainerId', 'inviteCodeHash', 'preferredSportSlug', 'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == uid && isValidId(data.uid)
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.phone is string && data.phone.size() <= 40
+      && data.role in ['client', 'trainer', 'reception', 'manager', 'admin', 'super_admin']
+      && data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 6
+      && data.isActive is bool
+      && (!('numericId' in data) || data.numericId is int)
+      && (!('trainerId' in data) || data.trainerId is int)
+      && (!('inviteCodeHash' in data) || (data.inviteCodeHash is string && data.inviteCodeHash.matches('^[a-f0-9]{64}$')))
+      && (!('preferredSportSlug' in data) || (data.preferredSportSlug is string && data.preferredSportSlug.size() <= 64))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainerProfile(data) {
+      return data.keys().hasAll([
+        'id', 'slug', 'fullName', 'specialization', 'sportSlugs', 'experienceYears',
+        'rating', 'reviewsCount', 'certifications', 'bio', 'achievements', 'initials',
+        'hourlyPersonalRateKgs', 'workingDays', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'slug', 'ownerUid', 'fullName', 'specialization', 'sportSlugs', 'experienceYears',
+        'rating', 'reviewsCount', 'certifications', 'bio', 'achievements', 'photoUrl', 'initials',
+        'hourlyPersonalRateKgs', 'workingDays', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.id is int && data.id >= 1
+      && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100
+      && (!('ownerUid' in data) || isValidId(data.ownerUid))
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+      && data.specialization is string && data.specialization.size() >= 2 && data.specialization.size() <= 160
+      && data.sportSlugs is list && data.sportSlugs.size() >= 1 && data.sportSlugs.size() <= 8 && data.sportSlugs[0] is string
+      && data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 60
+      && (data.rating is int || data.rating is float) && data.rating >= 0 && data.rating <= 5
+      && data.reviewsCount is int && data.reviewsCount >= 0
+      && data.certifications is list && data.certifications.size() <= 15 && (data.certifications.size() == 0 || data.certifications[0] is string)
+      && data.bio is string && data.bio.size() <= 1200
+      && data.achievements is list && data.achievements.size() <= 15 && (data.achievements.size() == 0 || data.achievements[0] is string)
+      && (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500))
+      && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 6
+      && (data.hourlyPersonalRateKgs is int || data.hourlyPersonalRateKgs is float) && data.hourlyPersonalRateKgs >= 0
+      && data.workingDays is list && data.workingDays.size() >= 1 && data.workingDays.size() <= 7 && data.workingDays[0] is string
+      && data.isActive is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll([
+        'codeHash', 'codePreview', 'role', 'maxUses', 'usedCount', 'isActive', 'createdByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'codeHash', 'codePreview', 'role', 'maxUses', 'usedCount', 'isActive', 'createdByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.codeHash is string && data.codeHash.matches('^[a-f0-9]{64}$')
+      && data.codePreview is string && data.codePreview.size() >= 3 && data.codePreview.size() <= 32
+      && data.role in ['trainer', 'admin']
+      && data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 500
+      && data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses
+      && data.isActive is bool
+      && isValidId(data.createdByUid)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleRequest(data) {
+      return data.keys().hasAll([
+        'uid', 'fullName', 'email', 'phone', 'requestedRole', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'fullName', 'email', 'phone', 'requestedRole', 'trainerLinkMode', 'existingTrainerId',
+        'newTrainerSpec', 'newTrainerSports', 'newTrainerExperience', 'newTrainerRate', 'newTrainerDays',
+        'newTrainerBio', 'status', 'reviewedByUid', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.phone is string && data.phone.size() <= 40
+      && data.requestedRole in ['trainer', 'admin']
+      && (!('trainerLinkMode' in data) || data.trainerLinkMode in ['existing', 'new'])
+      && (!('existingTrainerId' in data) || (data.existingTrainerId is int && data.existingTrainerId >= 1))
+      && (!('newTrainerSpec' in data) || (data.newTrainerSpec is string && data.newTrainerSpec.size() >= 2 && data.newTrainerSpec.size() <= 160))
+      && (!('newTrainerSports' in data) || (data.newTrainerSports is list && data.newTrainerSports.size() >= 1 && data.newTrainerSports.size() <= 8 && data.newTrainerSports[0] is string))
+      && (!('newTrainerExperience' in data) || (data.newTrainerExperience is int && data.newTrainerExperience >= 0 && data.newTrainerExperience <= 60))
+      && (!('newTrainerRate' in data) || ((data.newTrainerRate is int || data.newTrainerRate is float) && data.newTrainerRate >= 0))
+      && (!('newTrainerDays' in data) || (data.newTrainerDays is list && data.newTrainerDays.size() >= 1 && data.newTrainerDays.size() <= 7 && data.newTrainerDays[0] is string))
+      && (!('newTrainerBio' in data) || (data.newTrainerBio is string && data.newTrainerBio.size() <= 1200))
+      && data.status in ['pending', 'approved', 'rejected']
+      && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function hasValidInviteRedemption(inviteHash, targetRole) {
+      return inviteHash is string
+        && inviteHash.matches('^[a-f0-9]{64}$')
+        && exists(/databases/$(database)/documents/staff_invites/$(inviteHash))
+        && get(/databases/$(database)/documents/staff_invites/$(inviteHash)).data.isActive == true
+        && get(/databases/$(database)/documents/staff_invites/$(inviteHash)).data.role == targetRole
+        && get(/databases/$(database)/documents/staff_invites/$(inviteHash)).data.usedCount < get(/databases/$(database)/documents/staff_invites/$(inviteHash)).data.maxUses
+        && getAfter(/databases/$(database)/documents/staff_invites/$(inviteHash)).data.usedCount == get(/databases/$(database)/documents/staff_invites/$(inviteHash)).data.usedCount + 1;
+    }
+
+    function isValidAdminGrant(data, uid) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+      && data.uid is string && data.uid == uid && isValidId(data.uid)
+      && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll([
+        'complexName', 'address', 'phone', 'email', 'openTime', 'closeTime',
+        'bookingCancelHours', 'trainingCancelHours', 'maxAdvanceBookingDays',
+        'demoPaymentsEnabled', 'aiAssistantEnabled', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'complexName', 'address', 'phone', 'email', 'openTime', 'closeTime',
+        'bookingCancelHours', 'trainingCancelHours', 'maxAdvanceBookingDays',
+        'demoPaymentsEnabled', 'aiAssistantEnabled', 'updatedAt'
+      ])
+      && data.complexName is string && data.complexName.size() >= 2 && data.complexName.size() <= 100
+      && data.address is string && data.address.size() >= 3 && data.address.size() <= 240
+      && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 40
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.openTime is string && data.openTime.size() <= 10
+      && data.closeTime is string && data.closeTime.size() <= 10
+      && data.bookingCancelHours is int && data.bookingCancelHours >= 0 && data.bookingCancelHours <= 168
+      && data.trainingCancelHours is int && data.trainingCancelHours >= 0 && data.trainingCancelHours <= 168
+      && data.maxAdvanceBookingDays is int && data.maxAdvanceBookingDays >= 1 && data.maxAdvanceBookingDays <= 365
+      && data.demoPaymentsEnabled is bool
+      && data.aiAssistantEnabled is bool
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSeedMarker(data) {
+      return data.keys().hasAll(['seededBy', 'createdAt'])
+      && data.keys().hasOnly(['seededBy', 'createdAt'])
+      && data.seededBy is string && data.seededBy.size() >= 1 && data.seededBy.size() <= 128
+      && data.createdAt is timestamp;
+    }
+
+    function isValidFacility(data) {
+      return data.keys().hasAll([
+        'id', 'slug', 'name', 'sportSlugs', 'zoneLabel', 'capacity', 'areaSqm',
+        'surfaceType', 'hourlyRateKgs', 'openHour', 'closeHour', 'visualTheme',
+        'amenities', 'description', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'slug', 'name', 'sportSlugs', 'zoneLabel', 'capacity', 'areaSqm',
+        'surfaceType', 'hourlyRateKgs', 'openHour', 'closeHour', 'imageUrl', 'visualTheme',
+        'amenities', 'description', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.id is int && data.id >= 1
+      && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100
+      && data.name is string && data.name.size() >= 3 && data.name.size() <= 160
+      && data.sportSlugs is list && data.sportSlugs.size() >= 1 && data.sportSlugs.size() <= 12 && data.sportSlugs[0] is string
+      && data.zoneLabel is string && data.zoneLabel.size() >= 1 && data.zoneLabel.size() <= 100
+      && data.capacity is int && data.capacity >= 1 && data.capacity <= 5000
+      && data.areaSqm is int && data.areaSqm >= 10 && data.areaSqm <= 50000
+      && data.surfaceType is string && data.surfaceType.size() >= 2 && data.surfaceType.size() <= 160
+      && (data.hourlyRateKgs is int || data.hourlyRateKgs is float) && data.hourlyRateKgs >= 0
+      && data.openHour is int && data.openHour >= 0 && data.openHour <= 23
+      && data.closeHour is int && data.closeHour >= 1 && data.closeHour <= 24
+      && (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 500))
+      && data.visualTheme in ['arena', 'football', 'pool', 'fitness', 'combat', 'court', 'gymnastics']
+      && data.amenities is list && data.amenities.size() <= 20 && (data.amenities.size() == 0 || data.amenities[0] is string)
+      && data.description is string && data.description.size() <= 1500
+      && data.isActive is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingSession(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'sportSlug', 'trainerId', 'facilityId', 'date', 'startTime', 'endTime',
+        'capacity', 'enrolledCount', 'skillLevel', 'priceKgs', 'cancelHoursBefore',
+        'description', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'title', 'sportSlug', 'trainerId', 'facilityId', 'date', 'startTime', 'endTime',
+        'capacity', 'enrolledCount', 'skillLevel', 'priceKgs', 'cancelHoursBefore',
+        'description', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.id is int && data.id >= 1
+      && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+      && data.sportSlug is string && data.sportSlug.size() >= 1 && data.sportSlug.size() <= 64
+      && data.trainerId is int && data.trainerId >= 1
+      && data.facilityId is int && data.facilityId >= 1
+      && data.date is string && data.date.size() <= 16 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.startTime is string && data.startTime.size() <= 8 && data.startTime.matches('^\\d{2}:\\d{2}$')
+      && data.endTime is string && data.endTime.size() <= 8 && data.endTime.matches('^\\d{2}:\\d{2}$')
+      && data.capacity is int && data.capacity >= 1 && data.capacity <= 200
+      && data.enrolledCount is int && data.enrolledCount >= 0 && data.enrolledCount <= data.capacity
+      && data.skillLevel in ['beginner', 'intermediate', 'advanced', 'pro']
+      && (data.priceKgs is int || data.priceKgs is float) && data.priceKgs >= 0
+      && data.cancelHoursBefore is int && data.cancelHoursBefore >= 0 && data.cancelHoursBefore <= 168
+      && data.description is string && data.description.size() <= 1000
+      && data.status in ['scheduled', 'cancelled', 'completed']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingEnrollment(data) {
+      return data.keys().hasAll([
+        'id', 'sessionId', 'sessionTitle', 'userUid', 'userName',
+        'status', 'paymentMode', 'paymentStatus', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'sessionId', 'sessionTitle', 'userUid', 'userName',
+        'status', 'paymentMode', 'paymentStatus', 'stripeSessionId', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.sessionId is int && data.sessionId >= 1
+      && data.sessionTitle is string && data.sessionTitle.size() >= 1 && data.sessionTitle.size() <= 160
+      && isValidId(data.userUid)
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+      && data.status in ['enrolled', 'cancelled', 'attended', 'missed']
+      && data.paymentMode in ['membership', 'qr_code', 'stripe_card', 'cash_reception']
+      && data.paymentStatus in ['pending', 'paid', 'refunded', 'failed']
+      && (!('stripeSessionId' in data) || (data.stripeSessionId is string && data.stripeSessionId.size() <= 200))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+        'id', 'code', 'userUid', 'userName', 'userPhone', 'facilityId', 'facilityName',
+        'date', 'startTime', 'durationMinutes', 'endTime', 'participantsCount',
+        'basePriceKgs', 'discountKgs', 'totalPriceKgs', 'status', 'paymentMethod',
+        'paymentStatus', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'code', 'userUid', 'userName', 'userPhone', 'facilityId', 'facilityName',
+        'date', 'startTime', 'durationMinutes', 'endTime', 'participantsCount',
+        'basePriceKgs', 'discountKgs', 'totalPriceKgs', 'status', 'paymentMethod',
+        'paymentStatus', 'stripeSessionId', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.code is string && data.code.size() >= 3 && data.code.size() <= 32
+      && isValidId(data.userUid)
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+      && data.userPhone is string && data.userPhone.size() <= 40
+      && data.facilityId is int && data.facilityId >= 1
+      && data.facilityName is string && data.facilityName.size() >= 2 && data.facilityName.size() <= 160
+      && data.date is string && data.date.size() <= 16 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.startTime is string && data.startTime.size() <= 8 && data.startTime.matches('^\\d{2}:\\d{2}$')
+      && data.durationMinutes is int && data.durationMinutes >= 60 && data.durationMinutes <= 240
+      && data.endTime is string && data.endTime.size() <= 8 && data.endTime.matches('^\\d{2}:\\d{2}$')
+      && data.participantsCount is int && data.participantsCount >= 1 && data.participantsCount <= 500
+      && (data.basePriceKgs is int || data.basePriceKgs is float) && data.basePriceKgs >= 0
+      && (data.discountKgs is int || data.discountKgs is float) && data.discountKgs >= 0
+      && (data.totalPriceKgs is int || data.totalPriceKgs is float) && data.totalPriceKgs >= 0
+      && data.status in ['pending', 'confirmed', 'cancelled', 'completed', 'expired']
+      && data.paymentMethod in ['qr_code', 'stripe_card', 'cash_reception', 'membership_quota']
+      && data.paymentStatus in ['pending', 'paid', 'refunded', 'failed']
+      && (!('stripeSessionId' in data) || (data.stripeSessionId is string && data.stripeSessionId.size() <= 200))
+      && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingSlot(data) {
+      return data.keys().hasAll([
+        'slotKey', 'facilityId', 'date', 'hour', 'bookingId', 'userUid', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'slotKey', 'facilityId', 'date', 'hour', 'bookingId', 'userUid', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.slotKey)
+      && data.facilityId is int && data.facilityId >= 1
+      && data.date is string && data.date.size() <= 16 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.hour is int && data.hour >= 0 && data.hour <= 23
+      && isValidId(data.bookingId)
+      && isValidId(data.userUid)
+      && data.status in ['active', 'released']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidUserMembership(data) {
+      return data.keys().hasAll([
+        'id', 'userUid', 'planCode', 'planName', 'startDate', 'endDate',
+        'remainingSessions', 'isUnlimitedSessions', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userUid', 'planCode', 'planName', 'startDate', 'endDate',
+        'remainingSessions', 'isUnlimitedSessions', 'status', 'stripeSessionId', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userUid)
+      && data.planCode in ['single', 'basic', 'standard', 'premium', 'vip']
+      && data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80
+      && data.startDate is string && data.startDate.size() <= 16 && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.endDate is string && data.endDate.size() <= 16 && data.endDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.remainingSessions is int && data.remainingSessions >= 0 && data.remainingSessions <= 9999
+      && data.isUnlimitedSessions is bool
+      && data.status in ['pending', 'active', 'frozen', 'expired', 'cancelled']
+      && (!('stripeSessionId' in data) || (data.stripeSessionId is string && data.stripeSessionId.size() <= 200))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+        'id', 'reference', 'userUid', 'userName', 'kind', 'relatedRecordId',
+        'itemTitle', 'amountKgs', 'method', 'status', 'provider', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'reference', 'userUid', 'userName', 'kind', 'relatedRecordId',
+        'itemTitle', 'amountKgs', 'method', 'status', 'provider', 'stripeSessionId', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.reference is string && data.reference.size() >= 3 && data.reference.size() <= 64
+      && isValidId(data.userUid)
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+      && data.kind in ['booking', 'membership', 'training']
+      && data.relatedRecordId is string && data.relatedRecordId.size() >= 1 && data.relatedRecordId.size() <= 128
+      && data.itemTitle is string && data.itemTitle.size() >= 2 && data.itemTitle.size() <= 200
+      && (data.amountKgs is int || data.amountKgs is float) && data.amountKgs >= 0
+      && data.method in ['qr_code', 'stripe_card', 'cash_reception', 'membership_quota']
+      && data.status in ['pending', 'paid', 'refunded', 'failed']
+      && data.provider in ['qr_code', 'stripe', 'reception']
+      && (!('stripeSessionId' in data) || (data.stripeSessionId is string && data.stripeSessionId.size() <= 200))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+        'id', 'userUid', 'userName', 'sourceType', 'sourceId', 'title',
+        'date', 'checkInTime', 'status', 'markedBy', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userUid', 'userName', 'sourceType', 'sourceId', 'title',
+        'date', 'checkInTime', 'status', 'markedBy', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userUid)
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+      && data.sourceType in ['training', 'booking', 'membership_visit']
+      && data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 128
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+      && data.date is string && data.date.size() <= 16 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.checkInTime is string && data.checkInTime.size() <= 8
+      && data.status in ['present', 'absent', 'late']
+      && data.markedBy is string && data.markedBy.size() >= 1 && data.markedBy.size() <= 120
+      && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+        'id', 'userUid', 'authorName', 'targetType', 'targetName',
+        'rating', 'comment', 'status', 'createdDate', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userUid', 'authorName', 'targetType', 'targetName',
+        'rating', 'comment', 'status', 'createdDate', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userUid)
+      && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+      && data.targetType in ['complex', 'trainer', 'facility']
+      && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 160
+      && data.rating is int && data.rating >= 1 && data.rating <= 5
+      && data.comment is string && data.comment.size() >= 8 && data.comment.size() <= 1000
+      && data.status in ['published', 'pending', 'hidden']
+      && data.createdDate is string && data.createdDate.size() <= 16
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidNews(data) {
+      return data.keys().hasAll([
+        'id', 'slug', 'title', 'category', 'summary', 'content',
+        'publishedAt', 'isPublished', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'slug', 'title', 'category', 'summary', 'content',
+        'publishedAt', 'eventDate', 'isPublished', 'createdAt', 'updatedAt'
+      ])
+      && data.id is int && data.id >= 1
+      && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120
+      && data.title is string && data.title.size() >= 4 && data.title.size() <= 200
+      && data.category in ['tournament', 'event', 'update', 'promo']
+      && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400
+      && data.content is string && data.content.size() >= 2 && data.content.size() <= 3000
+      && data.publishedAt is string && data.publishedAt.size() <= 16
+      && (!('eventDate' in data) || (data.eventDate is string && data.eventDate.size() <= 16))
+      && data.isPublished is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPromotion(data) {
+      return data.keys().hasAll([
+        'id', 'code', 'title', 'description', 'discountPercent', 'validUntil', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'code', 'title', 'description', 'discountPercent', 'validUntil', 'isActive', 'createdAt', 'updatedAt'
+      ])
+      && data.id is int && data.id >= 1
+      && data.code is string && data.code.size() >= 2 && data.code.size() <= 32
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+      && data.description is string && data.description.size() <= 400
+      && data.discountPercent is int && data.discountPercent >= 1 && data.discountPercent <= 70
+      && data.validUntil is string && data.validUntil.size() <= 16
+      && data.isActive is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'id', 'userUid', 'title', 'message', 'type', 'isRead', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userUid', 'title', 'message', 'type', 'isRead', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userUid)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+      && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+      && data.type in ['booking', 'training', 'membership', 'system']
+      && data.isRead is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'phone', 'email', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'name', 'phone', 'email', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+      && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+      && data.email is string && data.email.size() <= 160
+      && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 120
+      && data.message is string && data.message.size() >= 5 && data.message.size() <= 2000
+      && data.status in ['new', 'in_progress', 'resolved']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+        'id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.actorUid)
+      && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+      && data.actorRole in ['client', 'trainer', 'reception', 'manager', 'admin', 'super_admin']
+      && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+      && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 64
+      && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+      && data.details is string && data.details.size() <= 500
+      && data.createdAt is timestamp;
+    }
+
+    // ---------- COLLECTION RULES ----------
+
+    // 1. User Profiles (Strict PII Isolation & Anti-Escalation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isStaff());
+      allow list: if isStaff();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().isActive == true
+        && (
+          incoming().role == 'client'
+          || (isBootstrappedAdmin() && incoming().role == 'super_admin')
+          || (incoming().role in ['trainer', 'admin']
+              && 'inviteCodeHash' in incoming()
+              && hasValidInviteRedemption(incoming().inviteCodeHash, incoming().role))
+        );
+
+      allow update: if isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'preferredSportSlug', 'avatarInitials', 'updatedAt']))
+          || (isOwner(userId)
+            && existing().role == 'client'
+            && existing().isActive == true
+            && incoming().isActive == true
+            && incoming().role in ['trainer', 'admin']
+            && 'inviteCodeHash' in incoming()
+            && hasValidInviteRedemption(incoming().inviteCodeHash, incoming().role)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'trainerId', 'inviteCodeHash', 'updatedAt']))
+          || (isAdmin()
+            && (existing().role != 'super_admin' || isSuperAdmin())
+            && (incoming().role != 'super_admin' || isSuperAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'isActive', 'trainerId', 'updatedAt']))
+        );
+    }
+
+    // 2. Admin Grants
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidAdminGrant(incoming(), userId)
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (isVerified() && isOwner(userId)
+              && existsAfter(/databases/$(database)/documents/users/$(userId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.role in ['admin', 'super_admin'])
+        );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // 3. System Settings (Public complex hours/address read, only admin updates)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow create, update: if isValidId(settingId) && isAdmin()
+        && isValidSystemSettings(incoming())
+        && incoming().updatedAt == request.time;
+    }
+
+    // 4. Meta / Seed Marker
+    match /meta/{markerId} {
+      allow get: if isValidId(markerId) && isStaff();
+      allow create: if isValidId(markerId) && isAdmin()
+        && isValidSeedMarker(incoming())
+        && incoming().createdAt == request.time;
+    }
+
+    // 5. Facilities
+    match /facilities/{facilityId} {
+      allow get: if isValidId(facilityId);
+      allow list: if true;
+      allow create: if isValidId(facilityId) && isManagerOrAdmin()
+        && isValidFacility(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(facilityId) && isManagerOrAdmin()
+        && isValidFacility(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'zoneLabel', 'capacity', 'areaSqm', 'surfaceType', 'hourlyRateKgs',
+          'openHour', 'closeHour', 'description', 'amenities', 'sportSlugs', 'isActive', 'updatedAt'
+        ]);
+    }
+
+    // 6. Training Sessions
+    match /training_sessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if true;
+      allow create: if isValidId(sessionId) && isTrainerOrManager()
+        && isValidTrainingSession(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId)
+        && isValidTrainingSession(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isTrainerOrManager()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'sportSlug', 'trainerId', 'facilityId', 'date', 'startTime', 'endTime',
+              'capacity', 'enrolledCount', 'skillLevel', 'priceKgs', 'description', 'status', 'updatedAt'
+            ]))
+          || (isVerified() && isUserActive()
+            && existing().status == 'scheduled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['enrolledCount', 'updatedAt'])
+            && (incoming().enrolledCount == existing().enrolledCount + 1 || incoming().enrolledCount == existing().enrolledCount - 1))
+        );
+    }
+
+    // 7. Training Enrollments
+    match /training_enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && isSignedIn() && (resource == null || existing().userUid == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(enrollmentId) && isUserActive()
+        && isValidTrainingEnrollment(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'enrolled'
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && (
+          (incoming().paymentMode == 'qr_code' && incoming().paymentStatus == 'pending')
+          || (incoming().paymentMode == 'stripe_card' && incoming().paymentStatus == 'pending')
+          || (incoming().paymentMode == 'cash_reception' && incoming().paymentStatus == 'pending')
+          || (incoming().paymentMode == 'membership' && incoming().paymentStatus == 'paid')
+        );
+      allow update: if isVerified() && isValidId(enrollmentId) && isUserActive()
+        && isValidTrainingEnrollment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().userUid == existing().userUid
+        && (
+          (existing().userUid == request.auth.uid
+            && existing().status == 'enrolled'
+            && (
+              (incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']))
+              || (existing().paymentMode == 'stripe_card' && existing().paymentStatus == 'pending' && incoming().paymentStatus == 'paid' && incoming().stripeSessionId is string && incoming().stripeSessionId.size() >= 10 && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'stripeSessionId', 'updatedAt']))
+            ))
+          || (existing().userUid == request.auth.uid
+            && existing().status == 'cancelled'
+            && incoming().status == 'enrolled'
+            && (
+              (incoming().paymentMode == 'qr_code' && incoming().paymentStatus == 'pending')
+              || (incoming().paymentMode == 'stripe_card' && incoming().paymentStatus == 'pending')
+              || (incoming().paymentMode == 'cash_reception' && incoming().paymentStatus == 'pending')
+              || (incoming().paymentMode == 'membership' && incoming().paymentStatus == 'paid')
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentMode', 'paymentStatus', 'updatedAt']))
+          || (isTrainerOrManager()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']))
+          || (isFinanceStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt']))
+        );
+    }
+
+    // 8. Bookings (PII isolated to owner & reception/manager/admin)
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (resource == null || existing().userUid == request.auth.uid || isReceptionOrAdmin());
+      allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isReceptionOrAdmin());
+      allow create: if isVerified() && isValidId(bookingId) && isUserActive()
+        && isValidBooking(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'pending'
+        && incoming().paymentStatus == 'pending'
+        && incoming().paymentMethod in ['qr_code', 'stripe_card', 'cash_reception']
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified() && isValidId(bookingId) && isUserActive()
+        && isValidBooking(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().userUid == existing().userUid
+        && incoming().totalPriceKgs == existing().totalPriceKgs
+        && (
+          // Terminal state override only for admin/reception management
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'notes', 'updatedAt']))
+          // Reception can manage active/pending bookings
+          || (isReceptionOrAdmin()
+            && existing().status in ['pending', 'confirmed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'notes', 'updatedAt']))
+          // Owner actions on non-terminal bookings
+          || (existing().userUid == request.auth.uid
+            && existing().status in ['pending', 'confirmed']
+            && (
+              // Action: Cancel own booking
+              (incoming().status == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']))
+              // Action: Confirm after verified Stripe session
+              || (existing().status == 'pending'
+                && existing().paymentMethod == 'stripe_card'
+                && existing().paymentStatus == 'pending'
+                && incoming().status == 'confirmed'
+                && incoming().paymentStatus == 'paid'
+                && incoming().stripeSessionId is string
+                && incoming().stripeSessionId.size() >= 10
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'stripeSessionId', 'updatedAt']))
+            ))
+        );
+    }
+
+    // 9. Public Non-PII Booking Slot Locks (enables guest availability checks without leaking booking PII)
+    match /booking_slots/{slotId} {
+      allow get: if isValidId(slotId);
+      allow list: if existing().status == 'active';
+      allow create: if isVerified() && isValidId(slotId) && isUserActive()
+        && isValidBookingSlot(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId));
+      allow update: if isVerified() && isValidId(slotId) && isUserActive()
+        && isValidBookingSlot(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Release active lock on cancel
+          (existing().status == 'active'
+            && incoming().status == 'released'
+            && (existing().userUid == request.auth.uid || isReceptionOrAdmin())
+            && incoming().userUid == existing().userUid
+            && incoming().bookingId == existing().bookingId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          // Reclaim previously released slot atomically with a new booking
+          || (existing().status == 'released'
+            && incoming().status == 'active'
+            && incoming().userUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookingId', 'userUid', 'status', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)))
+        );
+    }
+
+    // 10. User Memberships (Trainer excluded; Finance/Reception/Owner only)
+    match /user_memberships/{membershipId} {
+      allow get: if isValidId(membershipId) && isSignedIn() && (resource == null || existing().userUid == request.auth.uid || isFinanceStaff());
+      allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isFinanceStaff());
+      allow create: if isVerified() && isValidId(membershipId) && isUserActive()
+        && isValidUserMembership(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'pending'
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isVerified() && isValidId(membershipId) && isUserActive()
+        && isValidUserMembership(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().userUid == existing().userUid
+        && (
+          (isFinanceStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'remainingSessions', 'endDate', 'updatedAt']))
+          || (existing().userUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'active'
+            && incoming().stripeSessionId is string
+            && incoming().stripeSessionId.size() >= 10
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stripeSessionId', 'updatedAt']))
+          || (existing().userUid == request.auth.uid
+            && existing().status == 'active'
+            && (
+              (incoming().status == 'expired' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+              || (incoming().status == 'active'
+                && existing().isUnlimitedSessions == false
+                && (incoming().remainingSessions == existing().remainingSessions - 1 || incoming().remainingSessions == existing().remainingSessions + 1)
+                && incoming().remainingSessions >= 0
+                && incoming().remainingSessions <= 60
+                && incoming().diff(existing()).affectedKeys().hasOnly(['remainingSessions', 'updatedAt']))
+            ))
+        );
+    }
+
+    // 11. Payments (Trainers strictly excluded via isFinanceStaff)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (resource == null || existing().userUid == request.auth.uid || isFinanceStaff());
+      allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isFinanceStaff());
+      allow create: if isVerified() && isValidId(paymentId) && isUserActive()
+        && isValidPayment(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'pending'
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isVerified() && isValidId(paymentId) && isUserActive()
+        && isValidPayment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().userUid == existing().userUid
+        && incoming().amountKgs == existing().amountKgs
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stripeSessionId', 'updatedAt']))
+          || (isFinanceStaff()
+            && existing().status == 'pending'
+            && incoming().status in ['paid', 'failed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (existing().userUid == request.auth.uid
+            && existing().status == 'pending'
+            && existing().provider == 'stripe'
+            && incoming().status == 'paid'
+            && incoming().stripeSessionId is string
+            && incoming().stripeSessionId.size() >= 10
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stripeSessionId', 'updatedAt']))
+        );
+    }
+
+    // 12. Attendance Records
+    match /attendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && isSignedIn() && (resource == null || existing().userUid == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isStaff());
+      allow create: if isValidId(attendanceId) && isStaff()
+        && isValidAttendance(incoming())
+        && incoming().createdAt == request.time;
+    }
+
+    // 13. Reviews
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (resource == null || existing().status == 'published' || isManagerOrAdmin());
+      allow list: if existing().status == 'published' || isManagerOrAdmin();
+      allow create: if isVerified() && isValidId(reviewId) && isUserActive()
+        && isValidReview(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().status == 'published'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(reviewId) && isManagerOrAdmin()
+        && isValidReview(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().userUid == existing().userUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    // 14. News
+    match /news/{newsId} {
+      allow get: if isValidId(newsId) && (resource == null || existing().isPublished == true || isManagerOrAdmin());
+      allow list: if existing().isPublished == true || isManagerOrAdmin();
+      allow create: if isValidId(newsId) && isManagerOrAdmin()
+        && isValidNews(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(newsId) && isManagerOrAdmin()
+        && isValidNews(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'summary', 'content', 'eventDate', 'isPublished', 'updatedAt']);
+    }
+
+    // 15. Promotions
+    match /promotions/{promoId} {
+      allow get: if isValidId(promoId);
+      allow list: if existing().isActive == true || isManagerOrAdmin();
+      allow create: if isValidId(promoId) && isManagerOrAdmin()
+        && isValidPromotion(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(promoId) && isManagerOrAdmin()
+        && isValidPromotion(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'discountPercent', 'validUntil', 'isActive', 'updatedAt']);
+    }
+
+    // 16. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (resource == null || existing().userUid == request.auth.uid);
+      allow list: if isSignedIn() && existing().userUid == request.auth.uid;
+      allow create: if isVerified() && isValidId(notificationId) && isUserActive()
+        && isValidNotification(incoming())
+        && (incoming().userUid == request.auth.uid || isStaff())
+        && incoming().isRead == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().userUid == request.auth.uid
+        && incoming().userUid == existing().userUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+    }
+
+    // 17. Contact Messages
+    match /contact_messages/{messageId} {
+      allow get: if isValidId(messageId) && isManagerOrAdmin();
+      allow list: if isManagerOrAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(messageId) && isManagerOrAdmin()
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    // 18. Audit Logs
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(logId) && isUserActive()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+
+    // 19. Dynamic Trainer Directory Profiles
+    match /trainers/{trainerId} {
+      allow get: if isValidId(trainerId);
+      allow list: if true;
+      allow create: if isValidId(trainerId) && isValidTrainerProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isManagerOrAdmin()
+          || (isVerified() && isUserActive()
+              && 'ownerUid' in incoming()
+              && incoming().ownerUid == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+              && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'trainer'
+              && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.trainerId == incoming().id)
+        );
+      allow update: if isValidId(trainerId) && isValidTrainerProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isManagerOrAdmin()
+          || (isTrainerOrManager()
+              && (('ownerUid' in existing() && existing().ownerUid == request.auth.uid)
+                  || (hasUserDoc() && userDoc().role == 'trainer' && 'trainerId' in userDoc() && userDoc().trainerId == existing().id))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'specialization', 'sportSlugs', 'experienceYears', 'bio', 'hourlyPersonalRateKgs', 'workingDays', 'updatedAt'
+              ]))
+        );
+    }
+
+    // 20. Staff Access Invite Codes (SHA-256 keyed; list restricted to admins)
+    match /staff_invites/{codeHash} {
+      allow get: if isValidId(codeHash) && isVerified() && isUserActive();
+      allow list: if isAdmin();
+      allow create: if isValidId(codeHash) && isAdmin()
+        && isValidStaffInvite(incoming())
+        && incoming().codeHash == codeHash
+        && incoming().usedCount == 0
+        && incoming().isActive == true
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(codeHash) && isValidStaffInvite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().codeHash == existing().codeHash
+        && incoming().role == existing().role
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'maxUses', 'updatedAt']))
+          || (isVerified() && isUserActive()
+              && existing().isActive == true
+              && existing().usedCount < existing().maxUses
+              && incoming().usedCount == existing().usedCount + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt'])
+              && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+              && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == existing().role)
+        );
+    }
+
+    // 21. Role Elevation Requests (Trainer / Admin onboarding without an invite code)
+    match /role_requests/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId) && isUserActive()
+        && isValidRoleRequest(incoming())
+        && incoming().uid == userId
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId));
+      allow update: if isVerified() && isValidId(userId) && isValidRoleRequest(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().uid == existing().uid
+        && (
+          (isAdmin()
+            && incoming().status in ['approved', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'existingTrainerId', 'updatedAt']))
+          || (isOwner(userId) && isUserActive()
+              && incoming().status == 'approved'
+              && existsAfter(/databases/$(database)/documents/users/$(userId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.role == existing().requestedRole
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'existingTrainerId', 'updatedAt']))
+          || (isOwner(userId) && isUserActive()
+              && existing().status == 'rejected'
+              && incoming().status == 'pending'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'requestedRole', 'trainerLinkMode', 'existingTrainerId', 'newTrainerSpec',
+                'newTrainerSports', 'newTrainerExperience', 'newTrainerRate', 'newTrainerDays',
+                'newTrainerBio', 'status', 'updatedAt'
+              ]))
+        );
+    }
+  }
+}

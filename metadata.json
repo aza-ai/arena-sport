@@ -1,0 +1,6 @@
+{
+  "name": "ARENA SPORT",
+  "description": "Интеллектуальная платформа управления многофункциональным спортивным комплексом ARENA SPORT: онлайн-бронирование залов, расписание тренировок, абонементы, аналитика и AI-ассистент.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
