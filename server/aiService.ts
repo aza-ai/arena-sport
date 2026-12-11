@@ -6,7 +6,7 @@ import type {
   MembershipPlan,
   Sport,
   Trainer,
-} from '../src/types/domain';
+} from '../src/types/domain.ts';
 
 function createGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();

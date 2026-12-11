@@ -9,7 +9,7 @@ import {
   runComplexAssistantChat,
   runOccupancyInsights,
   runProgramRecommendation,
-} from './server/aiService';
+} from './server/aiService.ts';
 import {
   INITIAL_BOOKINGS,
   INITIAL_FACILITIES,
@@ -22,8 +22,8 @@ import {
   INITIAL_USERS,
   INITIAL_USER_MEMBERSHIPS,
   INITIAL_SETTINGS,
-} from './src/data/seedData';
-import type { MembershipTierCode } from './src/types/domain';
+} from './src/data/seedData.ts';
+import type { MembershipTierCode } from './src/types/domain.ts';
 
 interface FirebaseTokenUser {
   uid: string;
@@ -37,7 +37,7 @@ interface AuthenticatedRequest extends Request {
 }
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 // Load provisioned Firebase projectId cleanly
 let firebaseProjectId = '';
@@ -571,7 +571,13 @@ app.post('/api/ai/admin-insights', rateLimit(20), requireFirebaseAuth, async (re
 // ---------- VITE / STATIC SERVING ----------
 
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const distIndexHtml = path.join(distDir, 'index.html');
+  const hasProdBuild = fs.existsSync(distIndexHtml);
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.K_SERVICE || process.env.K_REVISION) ||
+    (process.env.npm_lifecycle_event === 'start' && hasProdBuild);
 
   if (!isProd) {
     const { createServer } = await import('vite');
@@ -581,12 +587,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
+      if (fs.existsSync(distIndexHtml)) {
+        res.sendFile(distIndexHtml);
       } else {
         res.status(404).send('Production build not found. Run npm run build.');
       }
@@ -594,8 +598,11 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ARENA SPORT server running at http://localhost:${PORT}`);
+    console.log(`ARENA SPORT server running at http://0.0.0.0:${PORT} (prod=${isProd})`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start ARENA SPORT server:', err);
+  process.exit(1);
+});

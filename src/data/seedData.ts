@@ -20,7 +20,7 @@ import type {
   TrainingSession,
   User,
   UserMembership,
-} from '../types/domain';
+} from '../types/domain.ts';
 
 export function getOffsetDate(daysOffset: number): string {
   const d = new Date();
